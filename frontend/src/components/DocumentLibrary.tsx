@@ -56,9 +56,14 @@ export function DocumentLibrary({
   return (
     <section className="panel" aria-labelledby="library-heading">
       <div className="panel__header">
-        <h2 id="library-heading" className="panel__title">
-          Document Library ({documents.length})
-        </h2>
+        <div>
+          <h2 id="library-heading" className="panel__title">
+            Document Library ({documents.length})
+          </h2>
+          <p className="panel__subtitle">
+            Click any document or choose Open to summarize, search inside, or ask questions.
+          </p>
+        </div>
       </div>
 
       <div className="library-controls" role="region" aria-label="Library sorting and filters">
@@ -144,10 +149,12 @@ export function DocumentLibrary({
           Loading document library...
         </p>
       ) : documents.length === 0 ? (
-        <p className="empty-state">
-          No documents match your library view. Upload a PDF, DOCX, TXT, or MD file above to get
-          started.
-        </p>
+        <div className="empty-box">
+          <p className="empty-state">
+            No documents match your library view. Upload a PDF, DOCX, TXT, or MD file to get
+            started.
+          </p>
+        </div>
       ) : (
         <ul className="doc-list">
           {documents.map((doc) => {
@@ -170,9 +177,10 @@ export function DocumentLibrary({
                     <span className={`badge badge--${doc.status}`}>{doc.status}</span>
                   </div>
                   <div className="doc-card__meta">
-                    <span>{doc.file_type.toUpperCase()}</span>
+                    <span className="badge badge--type">{doc.file_type.toUpperCase()}</span>
                     <span>{formatFileSize(doc.file_size_bytes)}</span>
                     <span>{formatDate(doc.uploaded_at)}</span>
+                    {doc.has_summary ? <span>Summary saved</span> : null}
                   </div>
                   {doc.status_message ? (
                     <p className="doc-card__notice">{doc.status_message}</p>
@@ -180,6 +188,16 @@ export function DocumentLibrary({
                 </button>
 
                 <div className="doc-card__actions">
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={isDeleting}
+                    aria-label={`Open ${doc.display_name}`}
+                    onClick={() => onSelectDocument(doc)}
+                  >
+                    Open
+                  </button>
+
                   {isConfirming ? (
                     <>
                       <button

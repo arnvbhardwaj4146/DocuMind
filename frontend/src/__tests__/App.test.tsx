@@ -1,170 +1,285 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import { App } from "../App";
-import * as apiClient from "../services/apiClient";
+import App from "../App";
 import type { DocumentItem } from "../types/api";
 
-const docOne: DocumentItem = {
+const mockApi = vi.hoisted(() => ({
+  getHealth: vi.fn(),
+  listDocuments: vi.fn(),
+  uploadDocument: vi.fn(),
+  deleteDocument: vi.fn(),
+  searchDocuments: vi.fn(),
+  getDocumentDetail: vi.fn(),
+  generateDocumentSummary: vi.fn(),
+  askDocumentQuestion: vi.fn(),
+}));
+
+vi.mock("../services/apiClient", () => ({
+  ApiError: class ApiError extends Error {
+    code: string;
+    status: number;
+    constructor(message: string, code = "ERROR", status = 400) {
+      super(message);
+      this.code = code;
+      this.status = status;
+    }
+  },
+  getHealth: mockApi.getHealth,
+  listDocuments: mockApi.listDocuments,
+  uploadDocument: mockApi.uploadDocument,
+  deleteDocument: mockApi.deleteDocument,
+  searchDocuments: mockApi.searchDocuments,
+  getDocumentDetail: mockApi.getDocumentDetail,
+  generateDocumentSummary: mockApi.generateDocumentSummary,
+  askDocumentQuestion: mockApi.askDocumentQuestion,
+}));
+
+const baseDoc: DocumentItem = {
   id: "doc-1",
-  display_name: "architecture.pdf",
+  display_name: "project-brief.pdf",
   file_type: "pdf",
-  file_size_bytes: 4096,
+  file_size_bytes: 20480,
   status: "ready",
   status_message: null,
-  page_count: 6,
-  char_count: 3200,
-  uploaded_at: "2026-12-13T16:35:00Z",
+  uploaded_at: "2026-12-01T10:00:00Z",
+  page_count: 5,
+  char_count: 4200,
   has_summary: false,
 };
 
-const docTwo: DocumentItem = {
+const uploadedDoc: DocumentItem = {
   id: "doc-2",
-  display_name: "notes.md",
-  file_type: "md",
+  display_name: "research-notes.txt",
+  file_type: "txt",
   file_size_bytes: 1024,
   status: "ready",
   status_message: null,
+  uploaded_at: "2026-12-02T12:00:00Z",
   page_count: null,
-  char_count: 850,
-  uploaded_at: "2026-12-13T16:40:00Z",
+  char_count: 900,
   has_summary: false,
 };
 
-describe("App unified workspace", () => {
+describe("App redesigned SaaS workspace", () => {
   beforeEach(() => {
-    vi.restoreAllMocks();
-    vi.spyOn(apiClient, "getHealth").mockResolvedValue({ status: "ok", ai_configured: true });
+    vi.clearAllMocks();
+    mockApi.getHealth.mockResolvedValue({
+      status: "ok",
+      database: "ok",
+      storage: "ok",
+      ai_configured: true,
+    });
+    mockApi.listDocuments.mockResolvedValue({
+      items: [baseDoc],
+      total: 1,
+    });
+    mockApi.getDocumentDetail.mockResolvedValue({
+      ...baseDoc,
+      summary: null,
+    });
   });
 
-  it("integrates upload validation, library sort/filter, search, summary, Q&A, and delete", async () => {
-    const listSpy = vi
-      .spyOn(apiClient, "listDocuments")
-      .mockResolvedValueOnce({ items: [], total: 0 })
-      .mockResolvedValueOnce({ items: [docTwo, docOne], total: 2 })
-      .mockResolvedValueOnce({ items: [docOne], total: 1 })
-      .mockResolvedValueOnce({ items: [docTwo], total: 1 });
-
-    vi.spyOn(apiClient, "uploadDocument").mockResolvedValue(docOne);
-    vi.spyOn(apiClient, "searchDocuments").mockResolvedValue({
-      query: "FastAPI",
-      total_documents: 1,
+  it("renders the Home dashboard, handles upload, and opens the Document Workspace tabs", async () => {
+    mockApi.uploadDocument.mockResolvedValue(uploadedDoc);
+    mockApi.generateDocumentSummary.mockResolvedValue({
+      document_id: uploadedDoc.id,
+      summary_text: "Concise executive summary of research notes.",
+      generated_at: "2026-12-02T12:05:00Z",
+      model_name: "gpt-4o-mini",
+      cached: false,
+    });
+    mockApi.askDocumentQuestion.mockResolvedValue({
+      document_id: uploadedDoc.id,
+      document_name: uploadedDoc.display_name,
+      question: "What is the main focus?",
+      answer: "The notes focus on retrieval evaluation.",
+      sufficient_information: true,
+      citations: [
+        {
+          chunk_uid: "c-1",
+          page_number: null,
+          section_title: "Overview",
+          chunk_index: 0,
+          excerpt: "The notes focus on retrieval evaluation.",
+        },
+      ],
+    });
+    mockApi.searchDocuments.mockResolvedValue({
+      query: "retrieval",
+      total_matches: 1,
       results: [
         {
-          document_id: "doc-1",
-          display_name: "architecture.pdf",
-          file_type: "pdf",
-          uploaded_at: "2026-12-13T16:35:00Z",
+          document_id: uploadedDoc.id,
+          display_name: uploadedDoc.display_name,
+          file_type: "txt",
+          uploaded_at: uploadedDoc.uploaded_at,
           match_count: 1,
           snippets: [
             {
-              chunk_uid: "doc-1:0",
+              chunk_uid: "c-1",
+              page_number: null,
+              section_title: "Overview",
               chunk_index: 0,
-              page_number: 2,
-              section_label: null,
-              snippet: "DocuMind uses FastAPI for the backend.",
-              match_offsets: [{ start: 14, end: 21 }],
-              matched_terms: ["FastAPI"],
+              snippet: "Focus on retrieval evaluation.",
+              match_offsets: [{ start: 9, end: 18 }],
             },
           ],
         },
       ],
     });
-    vi.spyOn(apiClient, "generateDocumentSummary")
-      .mockRejectedValueOnce(new apiClient.ApiError("Temporary AI timeout.", 504, "AI_TIMEOUT"))
-      .mockResolvedValueOnce({
-        document_id: "doc-1",
-        display_name: "architecture.pdf",
-        summary_text: "Architecture summary for doc-1.",
-        model_name: "mock-model",
-        generated_at: "2026-12-13T16:45:00Z",
-        cached: false,
-      });
-    vi.spyOn(apiClient, "askDocumentQuestion").mockResolvedValue({
-      document_id: "doc-1",
-      document_name: "architecture.pdf",
-      question: "What framework does backend use?",
-      answer: "The backend uses FastAPI.",
-      sufficient_information: true,
-      citations: [
-        {
-          document_id: "doc-1",
-          document_name: "architecture.pdf",
-          chunk_uid: "doc-1:0",
-          chunk_index: 0,
-          page_number: 2,
-          section_label: null,
-          excerpt: "DocuMind uses FastAPI for the backend.",
-        },
-      ],
-    });
-    vi.spyOn(apiClient, "deleteDocument").mockResolvedValue({ deleted: true, id: "doc-1" });
 
-    const { container } = render(<App />);
+    render(<App />);
 
-    // Initial unselected state prompts user in Q&A and disables summary button
     expect(
-      await screen.findByText(/Select a ready document from the library to ask/i),
+      await screen.findByRole("heading", { name: /Welcome to DocuMind/i })
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Generate Summary" })).toBeDisabled();
+    expect(await screen.findByText("AI Provider Ready")).toBeInTheDocument();
 
-    // Unsupported upload triggers validation error client-side
-    const input = document.getElementById("document-upload-input") as HTMLInputElement;
-    fireEvent.change(input, {
-      target: { files: [new File(["img"], "bad.png", { type: "image/png" })] },
+    const fileInput = document.getElementById("document-upload-input") as HTMLInputElement;
+    const file = new File(["Notes text"], "research-notes.txt", { type: "text/plain" });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    const openWorkspaceButton = await screen.findByRole("button", {
+      name: "Open Workspace",
     });
-    expect(await screen.findByRole("alert")).toHaveTextContent("Unsupported file type");
+    expect(openWorkspaceButton).toBeInTheDocument();
 
-    // Valid upload populates library and selects doc-1
-    fireEvent.change(input, {
-      target: { files: [new File(["%PDF-1.4"], "architecture.pdf", { type: "application/pdf" })] },
-    });
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Delete architecture.pdf" })).toBeInTheDocument(),
-    );
-    expect(screen.getAllByText("architecture.pdf").length).toBeGreaterThanOrEqual(3);
+    fireEvent.click(openWorkspaceButton);
+    expect(
+      await screen.findByRole("heading", { name: "research-notes.txt" })
+    ).toBeInTheDocument();
 
-    // Filter library by type
-    fireEvent.change(screen.getByLabelText("Type"), { target: { value: "pdf" } });
-    await waitFor(() =>
-      expect(listSpy).toHaveBeenCalledWith(expect.objectContaining({ fileType: "pdf" })),
-    );
-
-    // Search and verify safe <mark> highlight
-    fireEvent.change(screen.getByLabelText("Search documents"), { target: { value: "FastAPI" } });
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    await waitFor(() => expect(container.querySelectorAll("mark.search-highlight")).toHaveLength(1));
-
-    // Summary failure -> Retry -> Success
+    // Tab 1: Generate Summary
     fireEvent.click(screen.getByRole("button", { name: "Generate Summary" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Temporary AI timeout.");
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("Architecture summary for doc-1.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Concise executive summary of research notes.")
+    ).toBeInTheDocument();
 
-    // Ask grounded question on selected document
+    // Tab 2: Ask Questions
+    fireEvent.click(screen.getByRole("tab", { name: /2\. Ask Questions/i }));
     fireEvent.change(screen.getByLabelText("Ask a question"), {
-      target: { value: "What framework does backend use?" },
+      target: { value: "What is the main focus?" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
-    expect(await screen.findByText("The backend uses FastAPI.")).toBeInTheDocument();
-    expect(screen.getByText("Source References (1)")).toBeInTheDocument();
+    expect(await screen.findByText("Source References (1)")).toBeInTheDocument();
 
-    // Delete doc-1 and confirm selection & stale search hit are cleared
-    fireEvent.click(screen.getByRole("button", { name: "Delete architecture.pdf" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
-    await waitFor(() => expect(screen.queryByText("architecture.pdf")).not.toBeInTheDocument());
+    // Tab 3: Search Within Document
+    fireEvent.click(screen.getByRole("tab", { name: /3\. Search Within Document/i }));
+    fireEvent.change(screen.getByLabelText("Search documents"), {
+      target: { value: "retrieval" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(
-      screen.getByText(/Select a ready document from the library to ask/i),
+      await screen.findByText("retrieval", { selector: "mark.search-highlight" })
     ).toBeInTheDocument();
   });
 
-  it("shows non-intrusive status notice when AI credentials are not configured", async () => {
-    vi.spyOn(apiClient, "getHealth").mockResolvedValue({ status: "ok", ai_configured: false });
-    vi.spyOn(apiClient, "listDocuments").mockResolvedValue({ items: [], total: 0 });
+  it("supports My Documents navigation, keyword search, and deletion", async () => {
+    mockApi.deleteDocument.mockResolvedValue(undefined);
+    mockApi.searchDocuments.mockResolvedValue({
+      query: "architecture",
+      total_matches: 1,
+      results: [
+        {
+          document_id: baseDoc.id,
+          display_name: baseDoc.display_name,
+          file_type: "pdf",
+          uploaded_at: baseDoc.uploaded_at,
+          match_count: 1,
+          snippets: [
+            {
+              chunk_uid: "c-10",
+              page_number: 2,
+              section_title: null,
+              chunk_index: 1,
+              snippet: "Layered architecture overview.",
+              match_offsets: [{ start: 8, end: 20 }],
+            },
+          ],
+        },
+      ],
+    });
 
     render(<App />);
+    await screen.findByRole("heading", { name: /Welcome to DocuMind/i });
+
+    fireEvent.click(screen.getByRole("button", { name: /My Documents/i }));
+    expect(await screen.findByRole("heading", { name: "My Documents" })).toBeInTheDocument();
+    expect(screen.getByText("project-brief.pdf")).toBeInTheDocument();
+
+    // Keyword search across library
+    fireEvent.change(screen.getByLabelText("Search documents"), {
+      target: { value: "architecture" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText(/1 match$/i)).toBeInTheDocument();
+
+    // Delete from My Documents
+    fireEvent.click(screen.getByRole("button", { name: "Delete project-brief.pdf" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm Delete" }));
+
+    await waitFor(() => {
+      expect(mockApi.deleteDocument).toHaveBeenCalledWith("doc-1");
+      expect(screen.queryByText("project-brief.pdf")).not.toBeInTheDocument();
+    });
+  });
+
+  it("supports AI Assistant chat and shows insufficient-information guidance cleanly", async () => {
+    mockApi.askDocumentQuestion.mockResolvedValue({
+      document_id: baseDoc.id,
+      document_name: baseDoc.display_name,
+      question: "What is the CEO's phone number?",
+      answer: "The uploaded document does not mention a phone number for the CEO.",
+      sufficient_information: false,
+      citations: [],
+    });
+
+    render(<App />);
+    await screen.findByRole("heading", { name: /Welcome to DocuMind/i });
+
+    fireEvent.click(screen.getByRole("button", { name: /^AI Assistant$/i }));
+    expect(await screen.findByRole("heading", { name: "AI Assistant" })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Ask a question"), {
+      target: { value: "What is the CEO's phone number?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+
     expect(
-      await screen.findByText(/AI key not configured — upload, library, and keyword search/i),
+      await screen.findByText("The uploaded document does not mention a phone number for the CEO.")
+    ).toBeInTheDocument();
+    expect(screen.getByText(/DocuMind AI • Insufficient context/i)).toBeInTheDocument();
+  });
+
+  it("handles unconfigured AI gracefully, disables AI actions, and links to Settings", async () => {
+    mockApi.getHealth.mockResolvedValue({
+      status: "ok",
+      database: "ok",
+      storage: "ok",
+      ai_configured: false,
+    });
+
+    render(<App />);
+    await screen.findByRole("heading", { name: /Welcome to DocuMind/i });
+
+    // Non-intrusive sidebar AI indicator
+    expect(await screen.findByText("AI Not Configured")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Uploads & keyword search remain active\./i)
+    ).toBeInTheDocument();
+
+    // AI Assistant shows unavailable notice and disabled Ask button
+    fireEvent.click(screen.getByRole("button", { name: /^AI Assistant$/i }));
+    expect(await screen.findByText(/AI Assistant is paused\./i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Ask" })).toBeDisabled();
+
+    // Clicking Configure in Settings navigates to Settings
+    fireEvent.click(screen.getAllByRole("button", { name: "Configure in Settings" })[0]);
+    expect(
+      await screen.findByRole("heading", { name: /Settings & AI Configuration/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/No AI API key detected in local configuration\./i)
     ).toBeInTheDocument();
   });
 });

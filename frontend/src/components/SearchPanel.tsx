@@ -9,6 +9,8 @@ interface SearchPanelProps {
   hasDocuments: boolean;
   selectedDocumentId: string | null;
   lastDeletedId?: string | null;
+  scopedDocumentId?: string | null;
+  scopedDocumentName?: string;
   onSelectDocument: (documentId: string) => void;
 }
 
@@ -58,6 +60,8 @@ export function SearchPanel({
   hasDocuments,
   selectedDocumentId,
   lastDeletedId,
+  scopedDocumentId = null,
+  scopedDocumentName,
   onSelectDocument,
 }: SearchPanelProps) {
   const [query, setQuery] = useState("");
@@ -80,7 +84,9 @@ export function SearchPanel({
     setLastSubmittedQuery(trimmed);
     setIsSearching(true);
     try {
-      const data = await searchDocuments(trimmed);
+      const data = scopedDocumentId
+        ? await searchDocuments(trimmed, 50)
+        : await searchDocuments(trimmed);
       setResponse(data);
     } catch (err) {
       const message =
@@ -105,14 +111,27 @@ export function SearchPanel({
   }
 
   const visibleResults = response
-    ? response.results.filter((item) => item.document_id !== lastDeletedId)
+    ? response.results.filter(
+        (item) =>
+          item.document_id !== lastDeletedId &&
+          (!scopedDocumentId || item.document_id === scopedDocumentId)
+      )
     : [];
 
   return (
     <section className="panel" aria-labelledby="search-heading">
-      <h2 id="search-heading" className="panel__title">
-        Keyword Search
-      </h2>
+      <div className="panel__header">
+        <div>
+          <h2 id="search-heading" className="panel__title">
+            {scopedDocumentId ? "Search Within Document" : "Keyword Search"}
+          </h2>
+          {scopedDocumentName ? (
+            <p className="panel__subtitle">
+              Searching excerpts inside <strong>{scopedDocumentName}</strong>.
+            </p>
+          ) : null}
+        </div>
+      </div>
 
       {!hasDocuments ? (
         <p className="empty-state">
@@ -176,8 +195,9 @@ export function SearchPanel({
       ) : response ? (
         visibleResults.length === 0 ? (
           <p className="empty-state">
-            No matching documents found for "{response.query}". Check spelling or try broader
-            keywords.
+            {scopedDocumentName
+              ? `No matching excerpts found in "${scopedDocumentName}" for "${response.query}".`
+              : `No matching documents found for "${response.query}". Check spelling or try broader keywords.`}
           </p>
         ) : (
           <ul className="search-results">

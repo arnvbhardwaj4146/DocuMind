@@ -10,10 +10,17 @@ import { ErrorBanner } from "./ErrorBanner";
 
 interface SummaryPanelProps {
   selectedDocument: DocumentItem | null;
+  aiConfigured?: boolean;
+  onOpenSettings?: () => void;
   onSummaryGenerated?: (documentId: string) => void;
 }
 
-export function SummaryPanel({ selectedDocument, onSummaryGenerated }: SummaryPanelProps) {
+export function SummaryPanel({
+  selectedDocument,
+  aiConfigured = true,
+  onOpenSettings,
+  onSummaryGenerated,
+}: SummaryPanelProps) {
   const [summary, setSummary] = useState<SummaryMeta | null>(null);
   const [isCached, setIsCached] = useState(false);
   const [isLoadingCached, setIsLoadingCached] = useState(false);
@@ -104,7 +111,7 @@ export function SummaryPanel({ selectedDocument, onSummaryGenerated }: SummaryPa
         <button
           type="button"
           className="btn"
-          disabled={!isReady || isBusy}
+          disabled={!isReady || isBusy || !aiConfigured}
           onClick={() => void handleGenerate(summary !== null)}
         >
           {isGenerating
@@ -114,6 +121,21 @@ export function SummaryPanel({ selectedDocument, onSummaryGenerated }: SummaryPa
               : "Generate Summary"}
         </button>
       </div>
+
+      {!aiConfigured ? (
+        <div className="notice-banner notice-banner--warn" role="status">
+          <div className="notice-banner__body">
+            <strong>AI provider not configured.</strong> Summary generation is unavailable until
+            you configure an API key in local environment settings. Document uploads and keyword
+            search still work normally.
+          </div>
+          {onOpenSettings ? (
+            <button type="button" className="btn btn--secondary btn--small" onClick={onOpenSettings}>
+              Configure in Settings
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {!selectedDocument ? (
         <p className="empty-state" role="status">

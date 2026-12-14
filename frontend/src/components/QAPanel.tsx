@@ -7,6 +7,17 @@ import { ErrorBanner } from "./ErrorBanner";
 
 interface QAPanelProps {
   selectedDocument: DocumentItem | null;
+  aiConfigured?: boolean;
+  availableReadyDocs?: DocumentItem[];
+  title?: string;
+  onSelectDocumentId?: (documentId: string) => void;
+  onOpenSettings?: () => void;
+}
+
+interface ChatTurn {
+  id: string;
+  question: string;
+  response: QAResponse;
 }
 
 function formatCitationLocator(citation: SourceReference): string {
@@ -21,26 +32,33 @@ function formatCitationLocator(citation: SourceReference): string {
   return parts.join(" • ");
 }
 
-export function QAPanel({ selectedDocument }: QAPanelProps) {
+export function QAPanel({
+  selectedDocument,
+  aiConfigured = true,
+  availableReadyDocs,
+  title = "Ask Questions",
+  onSelectDocumentId,
+  onOpenSettings,
+}: QAPanelProps) {
   const [question, setQuestion] = useState("");
   const [isAsking, setIsAsking] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [validationNote, setValidationNote] = useState<string | null>(null);
-  const [qaResult, setQaResult] = useState<QAResponse | null>(null);
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
   const [lastAskedQuestion, setLastAskedQuestion] = useState<string | null>(null);
 
   const selectedId = selectedDocument?.id ?? null;
   const isReady = selectedDocument?.status === "ready";
 
   useEffect(() => {
-    setQaResult(null);
+    setTurns([]);
     setErrorMessage(null);
     setValidationNote(null);
     setLastAskedQuestion(null);
   }, [selectedId]);
 
   async function submitQuestion(text: string) {
-    if (!selectedDocument || !isReady) return;
+    if (!selectedDocument || !isReady || !aiConfigured) return;
     const trimmed = text.trim();
     setErrorMessage(null);
     setValidationNote(null);
@@ -54,7 +72,11 @@ export function QAPanel({ selectedDocument }: QAPanelProps) {
     setIsAsking(true);
     try {
       const result = await askDocumentQuestion(selectedDocument.id, trimmed);
-      setQaResult(result);
+      setTurns((prev) => [
+        ...prev,
+        { id: `${Date.now()}-${prev.length}`, question: trimmed, response: result },
+      ]);
+      setQuestion("");
     } catch (err) {
       const msg =
         err instanceof ApiError
@@ -73,9 +95,54 @@ export function QAPanel({ selectedDocument }: QAPanelProps) {
 
   return (
     <section className="panel" aria-labelledby="qa-heading">
-      <h2 id="qa-heading" className="panel__title">
-        Ask a Question (Single Document)
-      </h2>
+      <div className="panel__header">
+        <div>
+          <h2 id="qa-heading" className="panel__title">
+            {title}
+          </h2>
+          <p className="panel__subtitle">
+            Answers are grounded strictly in the selected document and include verifiable source
+            citations.
+          </p>
+        </div>
+
+        {availableReadyDocs && onSelectDocumentId ? (
+          <div className="field-inline">
+            <label htmlFor="assistant-doc-select" className="field-inline__label">
+              Active document
+            </label>
+            <select
+              id="assistant-doc-select"
+              className="select-input"
+              value={selectedId ?? ""}
+              onChange={(event) => onSelectDocumentId(event.target.value)}
+            >
+              <option value="" disabled>
+                Choose a document...
+              </option>
+              {availableReadyDocs.map((doc) => (
+                <option key={doc.id} value={doc.id}>
+                  {doc.display_name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+      </div>
+
+      {!aiConfigured ? (
+        <div className="notice-banner notice-banner--warn" role="status">
+          <div className="notice-banner__body">
+            <strong>AI Assistant is paused.</strong> No AI API key is configured, so question
+            answering is currently disabled. Uploading documents and keyword search continue to work.
+          </div>
+          {onOpenSettings ? (
+            <button type="button" className="btn btn--secondary btn--small" onClick={onOpenSettings}>
+              Configure in Settings
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {!selectedDocument ? (
         <p className="empty-state" role="status">
@@ -88,9 +155,55 @@ export function QAPanel({ selectedDocument }: QAPanelProps) {
         </p>
       ) : (
         <p className="qa-target">
-          Selected document: <strong>{selectedDocument.display_name}</strong>
+          Asking about: <strong>{selectedDocument.display_name}</strong>
         </p>
       )}
+
+      {turns.length > 0 ? (
+        <div className="chat-thread" aria-live="polite">
+          {turns.map((turn) => (
+            <div key={turn.id} className="chat-turn">
+              <div className="chat-bubble chat-bubble--user">
+                <div className="chat-bubble__label">You</div>
+                <p>{turn.question}</p>
+              </div>
+              {!turn.response.sufficient_information ? (
+                <div
+                  className="chat-bubble chat-bubble--assistant chat-bubble--insufficient qa-insufficient"
+                  role="status"
+                >
+                  <div className="chat-bubble__label">DocuMind AI • Insufficient context</div>
+                  <p className="qa-answer">{turn.response.answer}</p>
+                  <p className="chat-helper-note">
+                    Tip: Try rephrasing your question or check if the topic appears via Keyword
+                    Search.
+                  </p>
+                </div>
+              ) : (
+                <div className="chat-bubble chat-bubble--assistant">
+                  <div className="chat-bubble__label">DocuMind AI</div>
+                  <p className="qa-answer">{turn.response.answer}</p>
+                  <div className="qa-citations">
+                    <h3 className="qa-citations__title">
+                      Source References ({turn.response.citations.length})
+                    </h3>
+                    <ul className="snippet-list">
+                      {turn.response.citations.map((citation) => (
+                        <li key={citation.chunk_uid} className="snippet-item">
+                          <div className="snippet-item__locator">
+                            {formatCitationLocator(citation)}
+                          </div>
+                          <p className="snippet-item__text">{citation.excerpt}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : null}
 
       <form className="search-form" onSubmit={handleSubmit}>
         <label htmlFor="qa-question-input" className="sr-only">
@@ -102,17 +215,19 @@ export function QAPanel({ selectedDocument }: QAPanelProps) {
           className="search-form__input"
           value={question}
           placeholder={
-            isReady
-              ? "Ask a question grounded in the selected document..."
-              : "Select a ready document first..."
+            !aiConfigured
+              ? "Configure an AI API key in Settings to ask questions..."
+              : isReady
+                ? "Ask a question grounded in the selected document..."
+                : "Select a ready document first..."
           }
-          disabled={!isReady || isAsking}
+          disabled={!isReady || isAsking || !aiConfigured}
           onChange={(event) => {
             setQuestion(event.target.value);
             if (validationNote) setValidationNote(null);
           }}
         />
-        <button type="submit" className="btn" disabled={!isReady || isAsking}>
+        <button type="submit" className="btn" disabled={!isReady || isAsking || !aiConfigured}>
           {isAsking ? "Answering..." : "Ask"}
         </button>
       </form>
@@ -127,7 +242,7 @@ export function QAPanel({ selectedDocument }: QAPanelProps) {
         <ErrorBanner
           message={errorMessage}
           onRetry={
-            lastAskedQuestion && isReady && !isAsking
+            lastAskedQuestion && isReady && !isAsking && aiConfigured
               ? () => void submitQuestion(lastAskedQuestion)
               : undefined
           }
@@ -139,35 +254,6 @@ export function QAPanel({ selectedDocument }: QAPanelProps) {
         <p className="status-note" role="status">
           Generating grounded answer...
         </p>
-      ) : qaResult ? (
-        <div className="qa-result">
-          {!qaResult.sufficient_information ? (
-            <div className="qa-insufficient" role="status">
-              <p className="qa-answer">{qaResult.answer}</p>
-            </div>
-          ) : (
-            <>
-              <div className="qa-answer-box">
-                <p className="qa-answer">{qaResult.answer}</p>
-              </div>
-              <div className="qa-citations">
-                <h3 className="qa-citations__title">
-                  Source References ({qaResult.citations.length})
-                </h3>
-                <ul className="snippet-list">
-                  {qaResult.citations.map((citation) => (
-                    <li key={citation.chunk_uid} className="snippet-item">
-                      <div className="snippet-item__locator">
-                        {formatCitationLocator(citation)}
-                      </div>
-                      <p className="snippet-item__text">{citation.excerpt}</p>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </>
-          )}
-        </div>
       ) : null}
     </section>
   );

@@ -10,6 +10,7 @@ const ALLOWED_EXTS = [".pdf", ".docx", ".txt", ".md"];
 
 interface UploadDropzoneProps {
   onUploaded: (doc: DocumentItem) => void;
+  onOpenDocument?: (doc: DocumentItem) => void;
 }
 
 function hasAllowedExtension(fileName: string): boolean {
@@ -17,15 +18,17 @@ function hasAllowedExtension(fileName: string): boolean {
   return ALLOWED_EXTS.some((ext) => lower.endsWith(ext));
 }
 
-export function UploadDropzone({ onUploaded }: UploadDropzoneProps) {
+export function UploadDropzone({ onUploaded, onOpenDocument }: UploadDropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [uploadedDoc, setUploadedDoc] = useState<DocumentItem | null>(null);
   const [lastFile, setLastFile] = useState<File | null>(null);
 
   async function processFile(file: File) {
     setErrorMessage(null);
+    setUploadedDoc(null);
     setLastFile(file);
 
     if (!hasAllowedExtension(file.name)) {
@@ -45,6 +48,7 @@ export function UploadDropzone({ onUploaded }: UploadDropzoneProps) {
     try {
       const created = await uploadDocument(file);
       setLastFile(null);
+      setUploadedDoc(created);
       onUploaded(created);
     } catch (err) {
       const msg =
@@ -90,9 +94,25 @@ export function UploadDropzone({ onUploaded }: UploadDropzoneProps) {
 
   return (
     <section className="panel" aria-labelledby="upload-heading">
-      <h2 id="upload-heading" className="panel__title">
-        Upload Document
-      </h2>
+      <div className="panel__header">
+        <div>
+          <h2 id="upload-heading" className="panel__title">
+            Upload Document
+          </h2>
+          <p className="panel__subtitle">
+            Add a file to extract its text and make it searchable.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn"
+          disabled={isUploading}
+          onClick={() => inputRef.current?.click()}
+        >
+          {isUploading ? "Processing..." : "Upload Document"}
+        </button>
+      </div>
+
       <div
         className={`dropzone ${isDragging ? "dropzone--active" : ""}`}
         onDragOver={handleDragOver}
@@ -108,21 +128,38 @@ export function UploadDropzone({ onUploaded }: UploadDropzoneProps) {
           disabled={isUploading}
           onChange={handleFileChange}
         />
+        <div className="dropzone__icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+        </div>
         <p className="dropzone__prompt">
           {isUploading
             ? "Uploading and extracting text..."
-            : "Drag and drop a file here, or choose a file from your device."}
+            : "Drag and drop a file here, or choose a file from your computer."}
         </p>
         <p className="dropzone__hint">Supported formats: .pdf, .docx, .txt, .md (max 10 MB)</p>
-        <button
-          type="button"
-          className="btn"
-          disabled={isUploading}
-          onClick={() => inputRef.current?.click()}
-        >
-          {isUploading ? "Processing..." : "Choose File"}
-        </button>
       </div>
+
+      {uploadedDoc ? (
+        <div className="notice-banner notice-banner--success" role="status">
+          <span>
+            Uploaded <strong>{uploadedDoc.display_name}</strong> ({uploadedDoc.status}).
+          </span>
+          {onOpenDocument ? (
+            <button
+              type="button"
+              className="btn btn--secondary"
+              onClick={() => onOpenDocument(uploadedDoc)}
+            >
+              Open Workspace
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
       {errorMessage ? (
         <ErrorBanner
           message={errorMessage}
